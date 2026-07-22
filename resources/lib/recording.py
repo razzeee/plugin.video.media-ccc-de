@@ -6,8 +6,9 @@ from .kodi import log
 
 
 class Recordings(object):
-    def __init__(self, json):
+    def __init__(self, json, preferred=None):
         self.recordings = [Recording(elem) for elem in json['recordings']]
+        self.preferred = Recording(preferred) if preferred else None
 
     def recordings_sorted(self, quality, format, video=True):
         log('Requested quality %s and format %s' % (quality, format))
@@ -18,6 +19,15 @@ class Recordings(object):
             key=user_preference_sorter(quality, format))
         log(str(want))
         return want
+
+    def preferred_recording(self, quality, format):
+        want = self.recordings_sorted(quality, format)
+        exact = [recording for recording in want
+                 if recording.format == format and
+                 recording.hd == (quality == 'hd')]
+        if exact:
+            return exact[0]
+        return self.preferred or (want[0] if want else None)
 
 
 class Recording(object):

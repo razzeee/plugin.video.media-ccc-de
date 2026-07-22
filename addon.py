@@ -7,12 +7,14 @@ import sys
 import routing
 from xbmcgui import ListItem
 from xbmcplugin import (addDirectoryItem, endOfDirectory, setResolvedUrl,
-    setContent)
+    setContent, addSortMethod, SORT_METHOD_LABEL, SORT_METHOD_DATE,
+    SORT_METHOD_VIDEO_RUNTIME)
 
-from resources.lib import http, kodi, settings
+from resources.lib import graphql, http, kodi, media, settings
 from resources.lib.helpers import maybe_json, calc_aspect, json_date_to_info
 
 plugin = routing.Plugin()
+PAGE_SIZE = 50
 
 
 @plugin.route('/')
@@ -29,6 +31,8 @@ def show_dir(subdir=''):
 
         addDirectoryItem(plugin.handle, plugin.url_for(show_live),
                          ListItem('Live Streaming'), True)
+        addDirectoryItem(plugin.handle, plugin.url_for(show_popular),
+                         ListItem('Popular Talks'), True)
     else:
         depth = len(subdir.split('/'))
 
@@ -50,6 +54,30 @@ def show_dir(subdir=''):
                                  conf=event['url'].rsplit('/', 1)[1])
             addDirectoryItem(plugin.handle, url, item, True)
 
+    endOfDirectory(plugin.handle)
+
+
+@plugin.route('/popular')
+@plugin.route('/popular/<offset>')
+def show_popular(offset='0'):
+    try:
+        offset = int(offset)
+        raw = graphql.popular(PAGE_SIZE, offset)
+        lectures = media.lectures(raw)
+    except (http.FetchError, TypeError, ValueError):
+        return
+    setContent(plugin.handle, 'movies')
+    for event in lectures:
+        add_event_item(event)
+    if not lectures:
+        addDirectoryItem(plugin.handle, '', ListItem('No talks found'), False)
+    if len(raw) == PAGE_SIZE:
+        url = plugin.url_for(show_popular,
+                             offset=str(offset + PAGE_SIZE))
+        addDirectoryItem(plugin.handle, url, ListItem('Next page'), True)
+    addSortMethod(plugin.handle, SORT_METHOD_LABEL)
+    addSortMethod(plugin.handle, SORT_METHOD_DATE)
+    addSortMethod(plugin.handle, SORT_METHOD_VIDEO_RUNTIME)
     endOfDirectory(plugin.handle)
 
 
@@ -204,6 +232,42 @@ def show_live():
                     break
 
     endOfDirectory(plugin.handle)
+
+
+def add_event_item(event):
+    item = ListItem(event['title'])
+    item.setArt(event['art'])
+    item.setProperty('IsPlayable', 'true')
+    info = {
+        'title': event['title'],
+        'tagline': event['subtitle'],
+        'plot': event['description'],
+        'cast': event['persons'],
+        'credits': ', '.join(event['persons']),
+        'studio': event['conference']['title'],
+        'genre': ' / '.join(event['tags']),
+        'mediatype': 'video',
+    }
+    if event['language']:
+        info['language'] = event['language']
+    if event['view_count'] is not None:
+        info['votes'] = event['view_count']
+        item.setProperty('ViewCount', str(event['view_count']))
+    json_date_to_info(event, 'date', info)
+    if event['release_date']:
+        release_info = {}
+        json_date_to_info(event, 'release_date', release_info)
+        if release_info.get('dateadded'):
+            info['dateadded'] = release_info['dateadded']
+    item.setInfo('video', info)
+    if event['duration'] > 0:
+        item.addStreamInfo('video', {'duration': event['duration']})
+    if event['doi_url']:
+        item.setProperty('DOI', event['doi_url'])
+    if event['source_url']:
+        item.setProperty('Source', event['source_url'])
+    url = plugin.url_for(resolve_event, event=event['guid'])
+    addDirectoryItem(plugin.handle, url, item, False)
 
 
 # FIXME: @plugin.cached()
