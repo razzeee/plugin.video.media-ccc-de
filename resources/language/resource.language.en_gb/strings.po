@@ -60,3 +60,15 @@ msgctxt "#30120"
 msgid "Prefer MPEG-DASH for live streams"
 msgstr ""
 
+msgctxt "#30121"
+msgid "InputStream Adaptive settings"
+msgstr ""
+
+msgctxt "#30122"
+msgid "InputStream Adaptive is disabled"
+msgstr ""
+
+msgctxt "#30123"
+msgid "Install InputStream Adaptive"
+msgstr ""
+

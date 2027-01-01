@@ -11,6 +11,7 @@ except ImportError:
 
 class Fakexbmc(object):
     NOTIFICATION_ERROR = "ERR"
+    NOTIFICATION_WARNING = "WARN"
     NOTIFICATION_INFO = "INFO"
 
     class Dialog(object):
@@ -24,6 +25,10 @@ if not xbmcgui:
 
 def err(text):
     msg(text, xbmcgui.NOTIFICATION_ERROR, 30)
+
+
+def warn(text):
+    msg(text, xbmcgui.NOTIFICATION_WARNING)
 
 
 def info(text):

@@ -1,8 +1,12 @@
 # coding: utf-8
 from __future__ import print_function, division, absolute_import
 
+import runpy
+from unittest.mock import Mock, patch
+
 import pytest
 
+from . import kodi
 from .stream import Room, Streams
 from .testdata import getfile
 
@@ -110,6 +114,51 @@ def test_dash_only(quality, format, hd, dash):
     assert preferred.hd is None
     assert preferred.format == 'dash'
     assert preferred.translated is False
+
+
+@pytest.mark.parametrize('enabled,installed,notification', [
+    (True, True, None),
+    (False, True, 'WARN: 30122'),
+    (False, False, 'ERR: 30123'),
+])
+def test_live_dash(monkeypatch, recwarn, enabled, installed, notification):
+    streams = Streams(SampleJson)
+    mixed, dash_only = streams.conferences[1:]
+    streams.conferences = [mixed, dash_only]
+    xbmc = Mock()
+    xbmc.getCondVisibility.side_effect = {
+        'System.AddonIsEnabled(inputstream.adaptive)': enabled,
+        'System.HasAddon(inputstream.adaptive)': installed,
+    }.__getitem__
+    xbmc.getInfoLabel.return_value = '22.0'
+    monkeypatch.setattr(kodi, 'xbmc', xbmc)
+    addon = Mock()
+    addon.Addon.return_value.getLocalizedString.side_effect = str
+    monkeypatch.setattr(kodi, 'xbmcaddon', addon, raising=False)
+    plugin = Mock()
+    settings = Mock()
+    settings.get_quality.return_value = 'sd'
+    settings.get_format.return_value = 'mp4'
+    settings.prefer_dash.return_value = True
+    monkeypatch.setattr('resources.lib.settings', settings, raising=False)
+    http = Mock()
+    http.fetch_live.return_value = streams
+    monkeypatch.setattr('resources.lib.http', http, raising=False)
+    routing = Mock()
+    routing.Plugin.return_value.route.return_value = lambda func: func
+    with patch.dict('sys.modules', routing=routing, xbmcgui=Mock(),
+                    xbmcplugin=plugin):
+        runpy.run_module('addon')['show_live']()
+
+    urls = [call.args[1] for call in plugin.addDirectoryItem.call_args_list]
+    if enabled:
+        assert urls == [conf.rooms[0].streams_sorted('sd', 'mp4', True)[0].url
+                        for conf in streams.conferences]
+        assert not recwarn
+    else:
+        fallback = mixed.rooms[0].streams_sorted('sd', 'mp4')
+        assert urls == [stream.url for stream in fallback[:3]]
+        assert [str(w.message) for w in recwarn] == [notification]
 
 
 SampleJson = getfile('stream_v2.json')

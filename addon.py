@@ -205,9 +205,15 @@ def show_live():
         entry = ListItem('No live event currently, go watch some recordings!')
         addDirectoryItem(plugin.handle, plugin.url_for(show_dir), entry, True)
 
+    dash_available = None
     for conference in data.conferences:
         for room in conference.rooms:
             want = room.streams_sorted(quality, format, prefer_dash)
+            if want and want[0].type == 'dash':
+                if dash_available is None:
+                    dash_available = kodi.inputstream_available()
+                if not dash_available:
+                    want = [stream for stream in want if stream.type != 'dash']
 
             # Assumption: want now starts with the "best" alternative,
             # followed by an arbitrary number of translations, after which
