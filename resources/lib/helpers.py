@@ -48,7 +48,7 @@ def maybe_json(json, attr, default):
 
 
 def json_date_to_info(json, field, info):
-    if field not in json or not json[field] or len(json[field]) < 10:
+    if not isinstance(json.get(field), str) or len(json[field]) < 10:
         return
 
     try:

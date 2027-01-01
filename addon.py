@@ -10,7 +10,7 @@ from xbmcgui import ListItem
 from xbmcplugin import (addDirectoryItem, addSortMethod, endOfDirectory,
     setResolvedUrl, setContent)
 
-from resources.lib import http, kodi, settings
+from resources.lib import http, kodi, programme, schedule, settings
 from resources.lib.helpers import maybe_json, calc_aspect, json_date_to_info
 
 plugin = routing.Plugin()
@@ -82,7 +82,15 @@ def show_conference(conf):
 
     aspect = calc_aspect(maybe_json(data, 'aspect_ratio', '16:9'))
 
+    if schedule.schedule_url(data) or any(
+            programme.event_time(event) for event in data['events']):
+        url = plugin.url_for(show_programme, conf=conf)
+        addDirectoryItem(plugin.handle, url, ListItem('Programme'), False)
+
     for event in sorted(data['events'], key=operator.itemgetter('title')):
+        if not event.get('url'):
+            continue
+
         # Add promoted indicator to title
         title = event['title']
         if maybe_json(event, 'promoted', False):
@@ -91,16 +99,17 @@ def show_conference(conf):
         item = ListItem(title)
         item.setArt(
             {
-                'thumb': event['thumb_url'],
+                'thumb': event.get('thumb_url') or '',
                 'poster': maybe_json(event, 'poster_url', ''),
             }
         )
         item.setProperty('IsPlayable', 'true')
 
+        persons = event.get('persons') or []
         info = {
-            'cast': maybe_json(event, 'persons', []),
-            'credits': ", ".join(maybe_json(event, 'persons', [])),
-            'genre': " / ".join(maybe_json(event, 'tags', [])),
+            'cast': persons,
+            'credits': ", ".join(persons),
+            'genre': " / ".join(event.get('tags') or []),
             'plot': maybe_json(event, 'description', ''),
             'tagline': maybe_json(event, 'subtitle', ''),
             'count': maybe_json(event, 'view_count', 0),
@@ -115,16 +124,14 @@ def show_conference(conf):
         item.setInfo('video', info)
 
         streamInfo = {}
-        length = maybe_json(event, 'length', 0)
+        length = event.get('length') or 0
         if length > 0:
             streamInfo['duration'] = length
         if aspect:
             streamInfo['aspect'] = aspect
         item.addStreamInfo('video', streamInfo)
 
-        url = plugin.url_for(resolve_event,
-                             event=event['url'].rsplit('/', 1)[1])
-        addDirectoryItem(plugin.handle, url, item, False)
+        addDirectoryItem(plugin.handle, event_url(event), item, False)
 
     if relive is not None:
         relive_item = ListItem('ReLive (unreleased)')
@@ -136,6 +143,22 @@ def show_conference(conf):
     addSortMethod(plugin.handle, xbmcplugin.SORT_METHOD_DATE)
     addSortMethod(plugin.handle, xbmcplugin.SORT_METHOD_VIDEO_RUNTIME)
     endOfDirectory(plugin.handle)
+
+
+def event_url(event):
+    return plugin.url_for(resolve_event, event=event['url'].rsplit('/', 1)[1])
+
+
+@plugin.route('/programme/<conf>')
+def show_programme(conf):
+    from resources.lib.programme_window import open_programme
+
+    try:
+        data = http.fetch_data('conferences/' + conf)
+    except http.FetchError:
+        return
+    days = programme.agenda(schedule.events(data))
+    open_programme(days, event_url)
 
 
 @plugin.route('/relive/<conf>')
